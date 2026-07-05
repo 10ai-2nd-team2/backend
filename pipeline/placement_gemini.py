@@ -7,7 +7,7 @@ import json
 def load_placement_model():
     """Gemini 모델 로드. 앱 시작 시 1회."""
     import google.generativeai as genai
-    genai.configure(api_key=os.environ['GEMINI_API_KEY7'])
+    genai.configure(api_key=os.environ['GEMINI_API_KEY1'])
     return genai.GenerativeModel('models/gemini-robotics-er-1.6-preview')
 
 
@@ -73,7 +73,7 @@ def _build_prompt(room_w, room_d, furniture_spec):
 2. 사람이 다닐 동선을 확보하세요.
 3. 가구끼리 최소 0.6m 간격.
 
-[출력 형식] 먼저 JSON 배열, 그 다음 "---", 그 다음 배치 이유(한국어).
+[출력 형식] 먼저 JSON 배열, 그 다음 "---", 그 다음 배치 이유(한국어)를 가이드나 계산 관련은 제외하고 설명.
 [
   {{"name": "가구이름", "pos_w": 0.0, "pos_d": -1.0, "rot_deg": 0}}
 ]

@@ -20,6 +20,7 @@ from pipeline.camera import load_models, estimate_camera
 from pipeline.placement_gemini import load_placement_model, smart_placement
 from pipeline.render import load_render_context, render_composite
 from pipeline.decorate import load_decorate_client, decorate
+from pipeline.scene import build_scene
 
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -413,7 +414,10 @@ def run_pipeline_with_furniture_spec(
         print(f"[decorate] 실패, 원본 반환: {e}")
         decorated = composite
 
-    return composite, decorated, furniture_list, reason
+    # 같은 배치로 3D 씬 데이터 생성 (Gemini 재호출 없음)
+    scene_data = build_scene(cam_params, furniture_list, furniture_spec)
+
+    return composite, decorated, furniture_list, reason, scene_data
 
 
 @app.post("/style-room")
@@ -485,7 +489,7 @@ async def style_room(
         )
 
     try:
-        composite, decorated, placement, reason = await asyncio.to_thread(
+        composite, decorated, placement, reason, scene_data = await asyncio.to_thread(
             run_pipeline_with_furniture_spec,
             room_image,
             room_w,
@@ -542,6 +546,7 @@ async def style_room(
             "placement": placement,
             "reason": reason,
             "composite_image": f"data:image/png;base64,{img_b64}",
+            "scene": scene_data, 
         }
     )
 
