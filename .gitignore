@@ -1,0 +1,25 @@
+# 환경변수/키
+.env
+*.env
+
+# 파이썬
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# 모델 가중치·대용량
+*.glb
+*.pth
+*.ckpt
+*.safetensors
+
+# 산출물·업로드·디버그
+outputs/
+debug/
+*.png
+*.jpg
+*.mp3
+
+# DB
+*.db
+*.sqlite3
