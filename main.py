@@ -1,9 +1,16 @@
+from pathlib import Path
+from dotenv import load_dotenv
+load_dotenv(dotenv_path=Path(__file__).resolve().parent / ".env")
+import os
+
 from sqlalchemy.orm import Session
 from database import get_db
 from models import Furniture
 
 import json
 import base64
+import httpx
+from pydantic import BaseModel
 
 import io
 import asyncio
@@ -13,8 +20,6 @@ from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Depends, Bod
 from fastapi.responses import Response, JSONResponse
 from PIL import Image
 
-from dotenv import load_dotenv
-load_dotenv() 
 
 from pipeline.camera import load_models, estimate_camera
 from pipeline.placement_gemini import load_placement_model, smart_placement
@@ -51,7 +56,7 @@ async def lifespan(app: FastAPI):
     STATE["camera_models"] = load_models()          # mask2former + PerspectiveFields
     STATE["placement_model"] = load_placement_model()  # Gemini
     STATE["render_ctx"] = load_render_context()     # nvdiffrast
-    STATE["decorate_client"] = load_decorate_client()
+    STATE["decorate_client"] = load_decorate_client() # gpt 이미지 불러오기
     print("모델 로딩 완료")
     yield
     # 앱 종료: 정리 (필요 시)
@@ -568,3 +573,79 @@ async def health():
         "status": "ok" if ready else "loading",
         "models_loaded": ready,
     }
+
+# ============================================================
+# 음성 api
+# ============================================================
+
+class TtsRequest(BaseModel):
+    text: str
+    voice: str = "ko-KR-SunHiNeural"
+
+
+def build_ssml(text: str, voice: str) -> str:
+    safe = (
+        text.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+        .replace("'", "&apos;")
+    )
+    return (
+        f'<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" '
+        f'xml:lang="ko-KR">'
+        f'<voice name="{voice}">{safe}</voice>'
+        f"</speak>"
+    )
+
+
+@app.post("/tts")
+async def synthesize(req: TtsRequest):
+    text = req.text.strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="text가 비어 있습니다.")
+
+    voice = (req.voice or "ko-KR-SunHiNeural").strip()
+    ssml = build_ssml(text, voice)
+
+    key = os.environ["AZURE_SPEECH_KEY"]
+    region = os.environ["AZURE_SPEECH_REGION"]  # koreacentral
+    endpoint = f"https://{region}.tts.speech.microsoft.com/cognitiveservices/v1"
+
+    # 방어: 키/리전 비었는지 즉시 확인
+    if not key:
+        raise HTTPException(status_code=500, detail="AZURE_SPEECH_KEY가 비어 있습니다.")
+    if not region:
+        raise HTTPException(status_code=500, detail="AZURE_SPEECH_REGION이 비어 있습니다.")
+
+    headers = {
+        "Ocp-Apim-Subscription-Key": key,
+        "Content-Type": "application/ssml+xml",
+        "X-Microsoft-OutputFormat": "audio-24khz-96kbitrate-mono-mp3",  
+        "User-Agent": "chewojwo-holmes-server",
+    }
+
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        res = await client.post(endpoint, headers=headers, content=ssml.encode("utf-8"))
+
+    if res.status_code != 200:
+        raise HTTPException(status_code=502, detail=f"Azure TTS 실패: {res.status_code} {res.text[:300]}")
+
+    audio = res.content
+    if not audio or len(audio) < 100:
+        raise HTTPException(status_code=502, detail="빈 오디오 응답")
+
+    # mp3 시그니처 확인 (WAV의 RIFF 체크가 아니라 이걸로!)
+    is_mp3 = audio[:3] == b"ID3" or (audio[0] == 0xFF and (audio[1] & 0xE0) == 0xE0)
+    if not is_mp3:
+        raise HTTPException(status_code=502, detail=f"mp3가 아닌 응답: {audio[:60]!r}")
+
+    return Response(
+        content=audio,
+        media_type="audio/mpeg",   # audio/wav 아니라 audio/mpeg
+        headers={
+            "Content-Disposition": 'inline; filename="tts.mp3"',   # .mp3
+            "Cache-Control": "no-store",
+            "Accept-Ranges": "bytes",
+        },
+    )

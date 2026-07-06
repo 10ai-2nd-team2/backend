@@ -4,11 +4,61 @@ import re
 import json
 
 
+def _load_api_keys():
+    keys = []
+    for name in ["GEMINI_API_KEY1", "GEMINI_API_KEY2",
+                 "GEMINI_API_KEY3", "GEMINI_API_KEY4",
+                 "GEMINI_API_KEY5", "GEMINI_API_KEY6",
+                 "GEMINI_API_KEY7"]:
+        v = os.environ.get(name)
+        if v:
+            keys.append((name, v))
+    if not keys:
+        raise RuntimeError("사용 가능한 GEMINI_API_KEY가 없습니다.")
+    print(f"[gemini] 로드된 키: {[n for n, _ in keys]}")
+    return keys
+
+
 def load_placement_model():
-    """Gemini 모델 로드. 앱 시작 시 1회."""
-    import google.generativeai as genai
-    genai.configure(api_key=os.environ['GEMINI_API_KEY1'])
-    return genai.GenerativeModel('models/gemini-robotics-er-1.6-preview')
+    """Gemini 키 목록을 담은 로테이터 반환. 앱 시작 시 1회."""
+    return GeminiRotator(_load_api_keys())
+
+
+class GeminiRotator:
+    """키 소진 시 다음 키로 자동 전환하는 Gemini 래퍼."""
+    MODEL = 'models/gemini-robotics-er-1.6-preview'
+
+    def __init__(self, api_keys):
+        self.api_keys = api_keys
+        self.idx = 0
+
+    def _build(self):
+        import google.generativeai as genai
+        name, value = self.api_keys[self.idx]        # 튜플 언패킹
+        print(f"[gemini] 현재 키 '{name}' 사용 (#{self.idx}, 전체 {len(self.api_keys)}개)")
+        genai.configure(api_key=value)               # 값만 전달
+        return genai.GenerativeModel(self.MODEL)
+
+    def generate_content(self, contents):
+        """현재 키로 시도, 실패하면 다음 키로 순차 재시도."""
+        last_err = None
+        for attempt in range(len(self.api_keys)):
+            try:
+                model = self._build()
+                return model.generate_content(contents)
+            except Exception as e:
+                last_err = e
+                msg = str(e).lower()
+                # 키 소진/한도/인증 관련이면 다음 키로
+                if any(k in msg for k in
+                       ["quota", "429", "resource has been exhausted",
+                        "rate limit", "exhausted"]):
+                    print(f"[gemini] 키 #{self.idx} 실패, 다음 키로 전환: {e}")
+                    self.idx = (self.idx + 1) % len(self.api_keys)
+                    continue
+                # 그 외 에러는 재시도 무의미 → 바로 올림
+                raise
+        raise RuntimeError(f"모든 Gemini 키 소진: {last_err}")
 
 
 def _build_prompt(room_w, room_d, furniture_spec):
