@@ -171,17 +171,26 @@ def estimate_camera(image, room_width, room_depth, models):
     right_dir, right_pt = _fit_line(right_pts)
     vp_depth = _line_intersection(left_dir, left_pt, right_dir, right_pt)
 
-    # ── 임시 디버그 ──
-    dbg = img_np.copy()
-    dbg[floor_mask] = (dbg[floor_mask] * 0.5 + np.array([0, 128, 0]) * 0.5).astype(np.uint8)
-    for pt, col in [(inner_left, (255, 0, 0)), (inner_right, (0, 0, 255))]:
-        x, y = int(pt[0]), int(pt[1])
-        if 0 <= x < W and 0 <= y < H:
-            cv2.circle(dbg, (x, y), 15, col, -1)
-        else:
-            print(f"[corner] 프레임 밖: ({x}, {y})")
-    Image.fromarray(dbg).save('debug/debug_corners.png')
-    # print(f"[corner] L={inner_left}, R={inner_right}, vp_depth={vp_depth}")
+    # ── 디버그 1) 바닥 마스크 단독 ──
+    # _fm = img_np.copy()
+    # _fm[floor_mask] = (_fm[floor_mask] * 0.5 + np.array([0, 128, 0]) * 0.5).astype(np.uint8)
+    # Image.fromarray(_fm).save('debug/1_floor_mask.png')
+
+    # ── 디버그 2) 좌/우 벽선 + 소실점 + 안쪽 코너 ──
+    # dbg = img_np.copy()
+    # for _d, _p, _c in [(left_dir, left_pt, (255, 128, 0)),
+    #                    (right_dir, right_pt, (0, 128, 255))]:
+    #     pa = (int(_p[0] - 2000 * _d[0]), int(_p[1] - 2000 * _d[1]))
+    #     pb = (int(_p[0] + 2000 * _d[0]), int(_p[1] + 2000 * _d[1]))
+    #     cv2.line(dbg, pa, pb, _c, 3)
+    # _vx, _vy = int(vp_depth[0]), int(vp_depth[1])
+    # if 0 <= _vx < W and 0 <= _vy < H:
+    #     cv2.circle(dbg, (_vx, _vy), 14, (255, 0, 255), -1)
+    # for pt, col in [(inner_left, (255, 0, 0)), (inner_right, (0, 0, 255))]:
+    #     x, y = int(pt[0]), int(pt[1])
+    #     if 0 <= x < W and 0 <= y < H:
+    #         cv2.circle(dbg, (x, y), 15, col, -1)
+    # Image.fromarray(dbg).save('debug/2_vanishing.png')
 
     # 4) 소실점 → 깊이축 (카메라 좌표계)
     depth_axis = K_inv @ np.array([vp_depth[0], vp_depth[1], 1.0])
@@ -211,6 +220,34 @@ def estimate_camera(image, room_width, room_depth, models):
 
     # 8) 바닥 원점 (안쪽 좌측 코너)
     oL = _ray_floor_hit(ray_L, normal, cam_height)
+
+    # ── 디버그 3) 바닥 격자 ──
+    # grid = img_np.copy()
+    # hx, dz = horiz_ortho, -np.array(depth_axis)
+
+    # def _project(P):
+    #     if P[2] <= 1e-6:
+    #         return None
+    #     uvw = K @ P
+    #     return int(uvw[0] / uvw[2]), int(uvw[1] / uvw[2])
+
+    # step = 0.5
+    # nw, nd = int(room_width / step), int(room_depth / step)
+    # for j in range(nd + 1):
+    #     prev = None
+    #     for i in range(nw + 1):
+    #         px = _project(oL + (i * step) * hx + (j * step) * dz)
+    #         if prev and px:
+    #             cv2.line(grid, prev, px, (0, 255, 255), 1)
+    #         prev = px
+    # for i in range(nw + 1):
+    #     prev = None
+    #     for j in range(nd + 1):
+    #         px = _project(oL + (i * step) * hx + (j * step) * dz)
+    #         if prev and px:
+    #             cv2.line(grid, prev, px, (0, 255, 255), 1)
+    #         prev = px
+    # Image.fromarray(grid).save('debug/3_floor_grid.png')
 
     return {
         "W": W, "H": H,

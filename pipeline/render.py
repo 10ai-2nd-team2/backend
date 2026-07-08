@@ -171,16 +171,39 @@ def render_composite(room_image, cam_params, furniture_list, ctx, glb_dir, shado
     results = [_place_and_render(item, ctx, cam, glb_dir) for item in furniture_list]
     results.sort(key=lambda r: r['depth'], reverse=True)
 
+    # ── 디버그 1) 모든 가구를 한 캔버스에 합친 렌더 + 마스크 ──
+    # _canvas = np.zeros((cam['H'], cam['W'], 3), dtype=np.uint8)
+    # _mask_all = np.zeros((cam['H'], cam['W']), dtype=np.uint8)
+    # for r in results:  # 이미 깊이순(먼 것부터) 정렬됨 → 가까운 게 덮음
+    #     m = r['mask'] > 0
+    #     _canvas[m] = r['render'][m]
+    #     _mask_all[m] = 255
+    # Image.fromarray(_canvas).save('debug/renders_all.png')      # 가구 전부 합친 렌더
+    # Image.fromarray(_mask_all).save('debug/masks_all.png')      # 가구 전부 합친 마스크
+
     # 2) 광원 추정 + 그림자
     light_dir = _estimate_light(np.array(room_image.convert('RGB')), cam)
     shadow_acc = np.zeros((cam['H'], cam['W']), np.float32)
     for r in results:
         shadow_acc = np.maximum(shadow_acc, _render_shadow_mask(r['verts_cam'], r['faces'], ctx, cam, light_dir))
+    
+    # ── 디버그 3a) 그림자 마스크 (블러 전) ──
+    # Image.fromarray((shadow_acc * 255).astype(np.uint8)).save('debug/shadow_raw.png')
+
     shadow_soft = cv2.GaussianBlur(shadow_acc, (35, 35), 0)
     if shadow_soft.max() > 0:
         shadow_soft /= shadow_soft.max()
 
+    # ── 디버그 3b) 그림자 마스크 (블러 후) ──
+    # Image.fromarray((shadow_soft * 255).astype(np.uint8)).save('debug/shadow_soft.png')
+
+    # ── 디버그 5a) 원본 ──
+    # Image.fromarray(room_np.astype(np.uint8)).save('debug/comp_1_original.png')
+
     comp = room_np * (1 - shadow_soft[..., None] * shadow_strength)
+
+    # ── 디버그 5b) 그림자만 곱한 상태 ──
+    # Image.fromarray(np.clip(comp, 0, 255).astype(np.uint8)).save('debug/comp_2_shadow.png')
 
     # 3) 가구 덮기 (깊이순)
     for r in results:
@@ -188,4 +211,8 @@ def render_composite(room_image, cam_params, furniture_list, ctx, glb_dir, shado
         comp[m] = r['render'][m].astype(np.float32)
 
     comp = np.clip(comp, 0, 255).astype(np.uint8)
+
+    # ── 디버그 5c) 가구까지 덮은 최종 ──
+    # Image.fromarray(comp).save('debug/comp_3_final.png')
+
     return Image.fromarray(comp), [r['mask'] for r in results]

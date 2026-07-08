@@ -163,4 +163,10 @@ def smart_placement(image, cam_params, furniture_spec, model):
 
     prompt = _build_prompt(room_w, room_d, furniture_spec)
     resp = model.generate_content([prompt, image])
+
+    # furniture_list, reason = _parse_response(resp.text, furniture_spec)
+    # with open('debug/placement.json', 'w', encoding='utf-8') as f:
+    #     json.dump({"furniture": furniture_list, "reason": reason},
+    #               f, ensure_ascii=False, indent=2)
+
     return _parse_response(resp.text, furniture_spec)
